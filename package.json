@@ -1,0 +1,16 @@
+{
+  "name": "code-blueprint",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build --workspace=@code-blueprint/schema && npm run dev --workspace=@code-blueprint/viewer",
+    "build": "npm run build --workspace=@code-blueprint/schema && npm run build --workspace=@code-blueprint/viewer && npm run build:singlefile --workspace=@code-blueprint/viewer && npm run build --workspace=@code-blueprint/cli",
+    "build:singlefile": "npm run build --workspace=@code-blueprint/schema && npm run build:singlefile --workspace=@code-blueprint/viewer",
+    "pack:noita": "node packages/cli/dist/index.js pack examples/noita-gun.blueprint.json -o examples/noita-gun.html",
+    "typecheck": "npm run typecheck --workspace=@code-blueprint/schema && npm run typecheck --workspace=@code-blueprint/viewer && npm run typecheck --workspace=@code-blueprint/cli",
+    "test": "npm run build --workspace=@code-blueprint/schema && npm run build --workspace=@code-blueprint/cli && npm run test --workspace=@code-blueprint/schema && npm run test --workspace=@code-blueprint/viewer && npm run test --workspace=@code-blueprint/cli"
+  }
+}

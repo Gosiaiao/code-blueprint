@@ -1,0 +1,132 @@
+/* ==========================================================================
+   code-blueprint · RHINE LAB INDUSTRIAL ARCHIVE DESIGN TOKENS
+   默认主题：LOCKDOWN（暗色） · 可切换：DAY（暖实验纸亮色）
+   ========================================================================== */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --orange: #ff7b00;
+  --orange-deep: #ff942e;
+  --orange-tint: rgba(255, 123, 0, 0.14);
+  --lime: #b9e432;
+  --lime-ink: #b9e432;
+  --lime-tint: rgba(185, 228, 50, 0.14);
+  --cyan: #38bdf8;
+  --amber: #eab308;
+
+  --paper: #0b0b0c;
+  --card: #141517;
+  --tab: #1d1e21;
+  --recess: #0f1012;
+  --input-bg: #0c0d0f;
+
+  --ink: #f2f0eb;
+  --ink-2: #cbc8c1;
+  --ink-inverse: #111214;
+  --mute: #87847d;
+  --faint: #2b2c30;
+  --line: rgba(242, 240, 235, 0.13);
+  --line-strong: rgba(242, 240, 235, 0.30);
+
+  --slab-bg: #1a1b1e;
+  --slab-bg-2: #24262a;
+  --slab-ink: #f2f0eb;
+  --slab-mute: #8e8c86;
+
+  --accent: var(--orange);
+  --grid-dot: rgba(242, 240, 235, 0.085);
+  --grid-line: rgba(242, 240, 235, 0.032);
+  --shadow-card: 0 12px 28px -14px rgba(0, 0, 0, 0.78);
+  --shadow-panel: -18px 0 48px rgba(0, 0, 0, 0.65);
+
+  /* VS Code Dark+ Syntax Tokens (LOCKDOWN / dark) */
+  --shiki-foreground: #d4d4d4;
+  --shiki-background: #0c0d0f;
+  --vscode-keyword: #569cd6;
+  --vscode-control: #c586c0;
+  --vscode-function: #dcdcaa;
+  --vscode-string: #ce9178;
+  --vscode-number: #b5cea8;
+  --vscode-comment: #6a9955;
+  --vscode-variable: #9cdcfe;
+  --vscode-type: #4ec9b0;
+  --vscode-punctuation: #d4d4d4;
+
+  --shiki-token-constant: #b5cea8;
+  --shiki-token-string: #ce9178;
+  --shiki-token-comment: #6a9955;
+  --shiki-token-keyword: #569cd6;
+  --shiki-token-parameter: #9cdcfe;
+  --shiki-token-function: #dcdcaa;
+  --shiki-token-string-expression: #ce9178;
+  --shiki-token-punctuation: #d4d4d4;
+  --shiki-token-link: #569cd6;
+
+  --display: "Montserrat", "Bahnschrift", "DIN Alternate", "Segoe UI", "MiSans", "Microsoft YaHei UI", sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+  --cjk: "MiSans", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --orange: #ff7b00;
+  --orange-deep: #d95700;
+  --orange-tint: rgba(255, 123, 0, 0.11);
+  --lime: #b9e432;
+  --lime-ink: #476100;
+  --lime-tint: rgba(185, 228, 50, 0.24);
+  --cyan: #0369a1;
+  --amber: #a16207;
+
+  --paper: #e7e5e1;
+  --card: #f6f5f2;
+  --tab: #dedcd6;
+  --recess: #dfddd8;
+  --input-bg: #ffffff;
+
+  --ink: #111214;
+  --ink-2: #2d2f33;
+  --ink-inverse: #f2f0eb;
+  --mute: #75726c;
+  --faint: #c6c3bc;
+  --line: rgba(17, 18, 20, 0.13);
+  --line-strong: rgba(17, 18, 20, 0.30);
+
+  --slab-bg: #111214;
+  --slab-bg-2: #1d1e20;
+  --slab-ink: #f2f0eb;
+  --slab-mute: #8e8c86;
+
+  --accent: var(--lime);
+  --grid-dot: rgba(17, 18, 20, 0.11);
+  --grid-line: rgba(17, 18, 20, 0.045);
+  --shadow-card: 0 10px 24px -14px rgba(44, 36, 24, 0.24);
+  --shadow-panel: -16px 0 42px rgba(44, 36, 24, 0.20);
+
+  /* VS Code Light+ Syntax Tokens (DAY / light) */
+  --shiki-foreground: #1c1d20;
+  --shiki-background: #f0eee9;
+  --vscode-keyword: #0000ff;
+  --vscode-control: #af00db;
+  --vscode-function: #795e26;
+  --vscode-string: #a31515;
+  --vscode-number: #098658;
+  --vscode-comment: #008000;
+  --vscode-variable: #001080;
+  --vscode-type: #267f99;
+  --vscode-punctuation: #383a42;
+
+  --shiki-token-constant: #098658;
+  --shiki-token-string: #a31515;
+  --shiki-token-comment: #008000;
+  --shiki-token-keyword: #0000ff;
+  --shiki-token-parameter: #001080;
+  --shiki-token-function: #795e26;
+  --shiki-token-string-expression: #a31515;
+  --shiki-token-punctuation: #383a42;
+  --shiki-token-link: #0000ff;
+}

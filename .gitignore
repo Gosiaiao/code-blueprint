@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-singlefile/
+.vite/
+*.tsbuildinfo
+.blueprint/
+.tmp-*/
+packages/viewer/public/offline-shell.html
+examples/*.html
+examples/godot-agent-skill.*
+examples/noita-scan.skeleton.json

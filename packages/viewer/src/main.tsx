@@ -2,7 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@xyflow/react/dist/style.css";
 import "./styles/tokens.css";
-import "./styles/app.css";
+import "./styles/layout.css";
+import "./styles/canvas.css";
+import "./styles/inspector.css";
+import "./styles/modals.css";
 import { App } from "./App";
 
 declare global {

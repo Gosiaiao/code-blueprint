@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
-  MarkerType,
   MiniMap,
-  Position,
   ReactFlow,
   useEdgesState,
   useNodesState,
@@ -15,39 +13,28 @@ import {
   type Node,
   type OnSelectionChangeParams,
 } from "@xyflow/react";
-import { BlueprintEdgeLine } from "./BlueprintEdgeLine";
-import { BlueprintGroupBox } from "./BlueprintGroupBox";
-import { BlueprintNodeCard } from "./BlueprintNodeCard";
-import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { CustomKindsModal } from "../components/CustomKindsModal";
 import { ViewWalkthroughModal } from "../components/ViewWalkthroughModal";
-import {
-  buildElevatedOverpassPoints,
-  buildOrthogonalPoints,
-  chamferPoints,
-  computeUnderpassPoints,
-  findLabelPosition,
-  resolveLabelCollisions,
-  separateCorridorLanes,
-  splitPolylineByObstacles,
-  type Rect,
-} from "./edgeGeometry";
-import { IconFit, IconLayers, IconReset } from "../components/Icons";
 import {
   CUSTOM_PORT_PREFIX,
   GROUP_PREFIX,
   NODE_WIDTH,
   computeGraphLayout,
   estimateNodeSize,
-  type BlueprintEdgeData,
   type BlueprintNodeData,
-  type DynamicPin,
-  type ZLevel,
 } from "../layout/elkLayout";
+import { useBlueprintStore } from "../store/useBlueprintStore";
+import { BlueprintEdgeLine } from "./BlueprintEdgeLine";
+import { BlueprintGroupBox } from "./BlueprintGroupBox";
+import { BlueprintNodeCard } from "./BlueprintNodeCard";
+import { CanvasToolbars } from "./CanvasToolbars";
+import { ContextMenu } from "./ContextMenu";
 import {
-  useBlueprintStore,
-  type EdgeLabelMode,
-} from "../store/useBlueprintStore";
+  buildCanvasContextMenuItems,
+  type CanvasContextMenuState,
+} from "./buildContextMenu";
+import { useCanvasShortcuts } from "./useCanvasShortcuts";
+import { useRoutedEdges } from "./useRoutedEdges";
 
 const nodeTypes = {
   blueprintNode: BlueprintNodeCard,
@@ -58,16 +45,17 @@ const edgeTypes = {
   blueprintEdge: BlueprintEdgeLine,
 };
 
-function sideToPosition(side: DynamicPin["side"]): Position {
-  if (side === "left") return Position.Left;
-  if (side === "right") return Position.Right;
-  if (side === "top") return Position.Top;
-  return Position.Bottom;
+function parsePortId(handleId: string | null | undefined): string | undefined {
+  if (!handleId) return undefined;
+  return handleId.startsWith(CUSTOM_PORT_PREFIX)
+    ? handleId.slice(CUSTOM_PORT_PREFIX.length)
+    : undefined;
 }
 
 export function BlueprintCanvas() {
   const { fitView, setCenter, screenToFlowPosition } = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
+
   const doc = useBlueprintStore((s) => s.document);
   const graphStack = useBlueprintStore((s) => s.graphStack);
   const theme = useBlueprintStore((s) => s.theme);
@@ -131,106 +119,25 @@ export function BlueprintCanvas() {
   const [xrayKeyHeld, setXrayKeyHeld] = useState(false);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [showConfigModal, setShowConfigModal] = useState(false);
-  const [contextMenu, setContextMenu] = useState<{
-    kind: "pane" | "node" | "edge" | "group";
-    x: number;
-    y: number;
-    targetId?: string;
-  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<CanvasContextMenuState | null>(null);
   const lastFitNonceRef = useRef<number>(-1);
   const paneWrapRef = useRef<HTMLDivElement | null>(null);
 
   const isXrayActive = xrayMode || xrayKeyHeld;
-
   const currentGraphId = graphStack[graphStack.length - 1];
   const currentGraph = doc && currentGraphId ? doc.graphs[currentGraphId] : null;
+  const docMeta = doc?.meta ?? null;
   const savedForGraph = useRef<Record<string, { x: number; y: number }>>({});
   savedForGraph.current = currentGraphId ? savedPositions[currentGraphId] ?? {} : {};
 
-  // Keyboard shortcuts: X hold (X-RAY), Ctrl+Z/Y (Undo/Redo), Delete/Backspace (Edit mode)
-  useEffect(() => {
-    const isTypingTarget = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      const tag = target.tagName;
-      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-
-      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        const lower = e.key.toLowerCase();
-        if (lower === "z") {
-          e.preventDefault();
-          if (e.shiftKey) redo();
-          else undo();
-          return;
-        }
-        if (lower === "y") {
-          e.preventDefault();
-          redo();
-          return;
-        }
-        if (isEditMode && currentGraphId && lower === "c") {
-          const ids =
-            selectedNodeIds.length > 0
-              ? selectedNodeIds
-              : selectedNodeId
-                ? [selectedNodeId]
-                : [];
-          if (ids.length > 0) {
-            e.preventDefault();
-            copyNodes(currentGraphId, ids);
-          }
-          return;
-        }
-        if (isEditMode && currentGraphId && lower === "v") {
-          e.preventDefault();
-          pasteNodes(currentGraphId);
-          return;
-        }
-      }
-
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-
-      if (e.key === "x" || e.key === "X") {
-        setXrayKeyHeld(true);
-        return;
-      }
-
-      if (isEditMode && (e.key === "Delete" || e.key === "Backspace") && currentGraphId) {
-        if (selectedNodeIds.length > 1) {
-          e.preventDefault();
-          deleteNodesBulk(currentGraphId, selectedNodeIds);
-          setSelectedNodeIds([]);
-        } else if (selectedEdgeId) {
-          e.preventDefault();
-          deleteEdge(currentGraphId, selectedEdgeId);
-        } else if (selectedNodeId) {
-          e.preventDefault();
-          deleteNode(currentGraphId, selectedNodeId);
-        }
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "x" || e.key === "X") setXrayKeyHeld(false);
-    };
-    const onBlur = () => setXrayKeyHeld(false);
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [
+  useCanvasShortcuts({
     isEditMode,
     currentGraphId,
     selectedEdgeId,
     selectedNodeId,
     selectedNodeIds,
+    setSelectedNodeIds,
+    setXrayKeyHeld,
     undo,
     redo,
     copyNodes,
@@ -238,12 +145,11 @@ export function BlueprintCanvas() {
     deleteNode,
     deleteNodesBulk,
     deleteEdge,
-  ]);
+  });
 
-  // Run ELK layout whenever graph, showGroups, editMode, document, or explicit relayout changes.
-  // Camera fitView only runs when fitViewNonce advances, so editing never resets the user's viewport.
+  // Run ELK layout only when meta/currentGraph/layout flags change (not on file-content reloads).
   useEffect(() => {
-    if (!doc || !currentGraph) {
+    if (!docMeta || !currentGraph) {
       setNodes([]);
       setEdges([]);
       return;
@@ -253,7 +159,7 @@ export function BlueprintCanvas() {
     setLayouting(true);
     const shouldFit = lastFitNonceRef.current !== fitViewNonce;
 
-    computeGraphLayout(doc, currentGraph, {
+    computeGraphLayout({ meta: docMeta }, currentGraph, {
       showGroups,
       editMode: isEditMode,
       savedPositions: savedForGraph.current,
@@ -284,7 +190,7 @@ export function BlueprintCanvas() {
       cancelled = true;
     };
   }, [
-    doc,
+    docMeta,
     currentGraph,
     showGroups,
     isEditMode,
@@ -296,7 +202,6 @@ export function BlueprintCanvas() {
     updateNodeInternals,
   ]);
 
-  // Active walkthrough step info
   const activeWtInfo = useMemo(() => {
     if (!currentGraph || !activeWalkthroughId) return null;
     const wt = currentGraph.walkthroughs?.find((w) => w.id === activeWalkthroughId);
@@ -315,7 +220,6 @@ export function BlueprintCanvas() {
     return { nodeId: curr.nodeId, edgeId: activeEdgeId };
   }, [currentGraph, activeWalkthroughId, walkthroughStepIndex]);
 
-  // Smoothly pan camera to the active walkthrough node
   useEffect(() => {
     if (!activeWtInfo || nodes.length === 0) return;
     const targetNode = nodes.find((n) => n.id === activeWtInfo.nodeId);
@@ -330,9 +234,8 @@ export function BlueprintCanvas() {
     const absX = (parent?.position.x ?? 0) + targetNode.position.x + w / 2;
     const absY = (parent?.position.y ?? 0) + targetNode.position.y + h / 2;
     setCenter(absX, absY, { zoom: 0.92, duration: 320 });
-  }, [activeWtInfo?.nodeId, nodes, setCenter]);
+  }, [activeWtInfo?.nodeId, nodes, isEditMode, setCenter]);
 
-  // Compute direct (1-layer) or full BFS chain focus & active view highlight sets
   const { visibleNodeSet, allowedEdgeKinds, neighborSet, relatedEdgeSet } = useMemo(() => {
     const view = currentGraph?.views?.find((v) => v.id === activeViewId) ?? null;
     const vNodes = view?.nodeIds ? new Set(view.nodeIds) : null;
@@ -354,7 +257,6 @@ export function BlueprintCanvas() {
           }
         }
       } else {
-        // Upstream BFS (with visited set to prevent loop cycles from hanging)
         const visitedUp = new Set<string>([focusedNodeId]);
         const qUp = [focusedNodeId];
         while (qUp.length > 0) {
@@ -371,7 +273,6 @@ export function BlueprintCanvas() {
           }
         }
 
-        // Downstream BFS
         const visitedDown = new Set<string>([focusedNodeId]);
         const qDown = [focusedNodeId];
         while (qDown.length > 0) {
@@ -406,7 +307,8 @@ export function BlueprintCanvas() {
       const isWtCurr = activeWtInfo?.nodeId === node.id;
       const inView = !visibleNodeSet || visibleNodeSet.has(node.id);
       const inFocus = !focusedNodeId || neighborSet.has(node.id);
-      const isRelated = Boolean(focusedNodeId) && !isSelected && !isWtCurr && neighborSet.has(node.id);
+      const isRelated =
+        Boolean(focusedNodeId) && !isSelected && !isWtCurr && neighborSet.has(node.id);
       const isDimmed = !inView || !inFocus;
       const targetZ = isSelected || isWtCurr ? 12 : 10;
 
@@ -432,276 +334,25 @@ export function BlueprintCanvas() {
         } satisfies BlueprintNodeData,
       };
     });
-  }, [
-    nodes,
-    selectedNodeId,
-    focusedNodeId,
-    visibleNodeSet,
-    neighborSet,
-    activeWtInfo,
-  ]);
+  }, [nodes, selectedNodeId, focusedNodeId, visibleNodeSet, neighborSet, activeWtInfo]);
 
-  const styledEdges = useMemo(() => {
-    // 1. Absolute node bounds & dynamic pin coordinates
-    const groupPosMap = new Map<string, { x: number; y: number }>();
-    const nodeBounds = new Map<string, Rect>();
-    const nodePinMap = new Map<string, Map<string, DynamicPin>>();
-
-    for (const node of nodes) {
-      if (node.type === "blueprintGroup") {
-        groupPosMap.set(node.id, node.position);
-      }
-    }
-
-    for (const node of nodes) {
-      if (node.type !== "blueprintNode") continue;
-      const d = node.data as BlueprintNodeData;
-      const parentPos = node.parentId ? groupPosMap.get(node.parentId) : undefined;
-      const est = estimateNodeSize(d.bpNode, isEditMode);
-      const w = node.measured?.width ?? est.width ?? NODE_WIDTH;
-      const h = node.measured?.height ?? est.height;
-      nodeBounds.set(node.id, {
-        x: (parentPos?.x ?? 0) + node.position.x,
-        y: (parentPos?.y ?? 0) + node.position.y,
-        w,
-        h,
-      });
-      const pinLookup = new Map<string, DynamicPin>();
-      for (const p of d.pins ?? []) {
-        pinLookup.set(p.id, p);
-      }
-      nodePinMap.set(node.id, pinLookup);
-    }
-
-    const getPinCoord = (
-      nodeId: string,
-      handleId: string | null | undefined,
-      isSource: boolean
-    ): { x: number; y: number; pos: Position } | null => {
-      const b = nodeBounds.get(nodeId);
-      if (!b) return null;
-      const pin = handleId ? nodePinMap.get(nodeId)?.get(handleId) : undefined;
-      if (pin) {
-        if (pin.side === "left") return { x: b.x, y: b.y + b.h * pin.ratio, pos: Position.Left };
-        if (pin.side === "right") return { x: b.x + b.w, y: b.y + b.h * pin.ratio, pos: Position.Right };
-        if (pin.side === "top") return { x: b.x + b.w * pin.ratio, y: b.y, pos: Position.Top };
-        return { x: b.x + b.w * pin.ratio, y: b.y + b.h, pos: Position.Bottom };
-      }
-      return isSource
-        ? { x: b.x + b.w, y: b.y + b.h * 0.54, pos: Position.Right }
-        : { x: b.x, y: b.y + b.h * 0.54, pos: Position.Left };
-    };
-
-    // 2. Build base orthogonal ground polylines for visible edges
-    const prepared = edges.map((edge) => {
-      const d = edge.data as BlueprintEdgeData;
-      const kindOk = !allowedEdgeKinds || allowedEdgeKinds.has(d.kind);
-      const viewNodesOk =
-        !visibleNodeSet || (visibleNodeSet.has(edge.source) && visibleNodeSet.has(edge.target));
-      const inFocus = !focusedNodeId || relatedEdgeSet.has(edge.id);
-
-      const isSelected = edge.id === selectedEdgeId;
-      const isHovered = edge.id === hoveredEdgeId;
-      const isWtEdge = activeWtInfo?.edgeId === edge.id;
-      const isHighlight =
-        (Boolean(focusedNodeId) && relatedEdgeSet.has(edge.id)) || isWtEdge || isSelected;
-      const isLifted = isHighlight || isHovered;
-      const hiddenByKind = Boolean(hiddenEdgeKinds[d.kind]) && !isWtEdge && !isSelected;
-      const hiddenByZ = (!visibleZLevels[d.zLevel] && !isWtEdge && !isSelected) || hiddenByKind;
-      const isDimmed =
-        !kindOk || !viewNodesOk || (!inFocus && !isHovered && !isXrayActive && !isWtEdge && !isSelected);
-      const showLabel =
-        !hiddenByZ &&
-        edgeLabelMode !== "off" &&
-        (edgeLabelMode === "all" ? !isDimmed : isLifted);
-
-      const src = getPinCoord(edge.source, edge.sourceHandle, true);
-      const tgt = getPinCoord(edge.target, edge.targetHandle, false);
-      const rawGroundPts =
-        !hiddenByZ && src && tgt
-          ? buildOrthogonalPoints({
-              sourceX: src.x,
-              sourceY: src.y,
-              targetX: tgt.x,
-              targetY: tgt.y,
-              sourcePosition: src.pos,
-              targetPosition: tgt.pos,
-              handleRole: d.handleRole,
-              routedPoints: d.routedPoints,
-              loopLaneY: d.loopLaneY,
-              parallelIndex: d.parallelIndex ?? 0,
-              parallelCount: d.parallelCount ?? 1,
-            })
-          : [];
-
-      return {
-        edge,
-        d,
-        src,
-        tgt,
-        rawGroundPts,
-        isSelected,
-        isHovered,
-        isHighlight,
-        isLifted,
-        hiddenByZ,
-        isDimmed,
-        showLabel,
-      };
-    });
-
-    // 3. Separate parallel lanes inside shared corridors so lines never overlap
-    const visibleForRouting = prepared.filter((p) => !p.hiddenByZ && p.rawGroundPts.length >= 2);
-    const laneSeparatedMap = separateCorridorLanes(
-      visibleForRouting.map((p) => ({
-        id: p.edge.id,
-        points: p.rawGroundPts,
-        zLevel: p.d.zLevel,
-      })),
-      14
-    );
-
-    // 4. Elevate ALL edges (Z1: -6px, Z2: -15px, Z3: -24px) with 45-degree takeoff/landing ramps & chamfers
-    const elevatedItems = visibleForRouting.map((p) => {
-      const groundPts = laneSeparatedMap.get(p.edge.id) ?? p.rawGroundPts;
-      const sourcePos = p.src ? p.src.pos : sideToPosition("right");
-      const targetPos = p.tgt ? p.tgt.pos : sideToPosition("left");
-      const elevatedRaw = buildElevatedOverpassPoints(groundPts, p.d.liftY, sourcePos, targetPos);
-      const chamferR = p.d.zLevel === 1 ? 5 : 8;
-      const renderPts = chamferPoints(elevatedRaw, chamferR);
-      const priority = p.isLifted ? 10 + p.d.zLevel : p.d.zLevel;
-
-      return { p, groundPts, elevatedRaw, renderPts, priority };
-    });
-
-    // 5. Same-layer air-gap breaks (cross-layer uses 3D perspective lift + shadow)
-    const underpassMap = computeUnderpassPoints(
-      elevatedItems
-        .filter((item) => !item.p.isDimmed)
-        .map((item) => ({
-          id: item.p.edge.id,
-          points: item.elevatedRaw,
-          priority: item.priority,
-          zLevel: item.p.d.zLevel,
-        }))
-    );
-
-    // 6. Clip ALL elevated bridges crossing intermediate cards (auto-faded) & cast card-free ground shadows
-    const allCardRects = Array.from(nodeBounds.entries());
-    const geomMap = new Map<
-      string,
-      {
-        clearPath: string;
-        overCardPath: string;
-        shadowPath: string;
-        hitPath: string;
-        labelPos: { x: number; y: number };
-      }
-    >();
-
-    for (const item of elevatedItems) {
-      const { p, groundPts, renderPts } = item;
-      const obstacleRects = allCardRects
-        .filter(([nodeId]) => nodeId !== p.edge.source && nodeId !== p.edge.target)
-        .map(([, rect]) => rect);
-
-      const split = splitPolylineByObstacles(
-        renderPts,
-        obstacleRects,
-        underpassMap.get(p.edge.id),
-        5,
-        4
-      );
-      const shadowPath = splitPolylineByObstacles(groundPts, obstacleRects, undefined, 5, 4).clearPath;
-
-      const labelPos = findLabelPosition(renderPts, {
-        handleRole: p.d.handleRole,
-        labelAlign: p.d.labelAlign,
-        parallelIndex: p.d.parallelIndex ?? 0,
-        parallelCount: p.d.parallelCount ?? 1,
-        obstacles: allCardRects.map(([, rect]) => rect),
-      });
-
-      geomMap.set(p.edge.id, {
-        clearPath: split.clearPath,
-        overCardPath: split.overCardPath,
-        shadowPath,
-        hitPath: split.hitPath,
-        labelPos,
-      });
-    }
-
-    // 6b. Resolve collisions across currently visible edge labels (prioritizing lifted & higher-Z labels)
-    const visibleLabelItems = prepared
-      .filter((p) => p.showLabel && p.d.label && geomMap.has(p.edge.id))
-      .map((p) => {
-        const lp = geomMap.get(p.edge.id)!.labelPos;
-        return {
-          id: p.edge.id,
-          x: lp.x,
-          y: lp.y,
-          text: p.d.label!,
-          zLevel: p.d.zLevel,
-          priority: p.isLifted ? 10 : p.d.zLevel,
-        };
-      });
-    const resolvedLabelPos = resolveLabelCollisions(visibleLabelItems);
-
-    // 7. Layer zIndex: all three overpass tiers float cleanly above cards (10) with over-card fade
-    return prepared.map((p) => {
-      const geom = geomMap.get(p.edge.id);
-      const markerColor = theme === "light" ? p.d.colorLight : p.d.color;
-      const edgeZ = p.isSelected
-        ? 21
-        : p.isLifted
-          ? 20
-          : p.d.zLevel === 1
-            ? 13
-            : p.d.zLevel === 2
-              ? 15
-              : 17;
-
-      return {
-        ...p.edge,
-        hidden: p.hiddenByZ,
-        zIndex: edgeZ,
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          width: 14,
-          height: 14,
-          color: p.isSelected ? "#ff7b00" : markerColor,
-        },
-        data: {
-          ...p.d,
-          isHighlight: p.isHighlight,
-          isSelected: p.isSelected,
-          isHovered: p.isHovered,
-          isDimmed: p.isDimmed,
-          showLabel: p.showLabel,
-          clearPath: geom?.clearPath,
-          overCardPath: geom?.overCardPath,
-          shadowPath: geom?.shadowPath,
-          hitPath: geom?.hitPath,
-          labelPos: resolvedLabelPos.get(p.edge.id) ?? geom?.labelPos,
-        } satisfies BlueprintEdgeData,
-      };
-    });
-  }, [
+  const styledEdges = useRoutedEdges({
     nodes,
     edges,
+    isEditMode,
+    visibleZLevels,
+    hiddenEdgeKinds,
     allowedEdgeKinds,
     visibleNodeSet,
     focusedNodeId,
     selectedEdgeId,
     relatedEdgeSet,
     hoveredEdgeId,
-    visibleZLevels,
-    hiddenEdgeKinds,
-    activeWtInfo,
+    activeWtEdgeId: activeWtInfo?.edgeId ?? null,
     edgeLabelMode,
     isXrayActive,
     theme,
-  ]);
+  });
 
   const handleNodeClick = useCallback(
     (_evt: React.MouseEvent, node: Node) => {
@@ -786,13 +437,6 @@ export function BlueprintCanvas() {
     }
     saveGraphPositionsBulk(currentGraphId, bulk);
   }, [currentGraphId, nodes, saveGraphPositionsBulk]);
-
-  const parsePortId = (handleId: string | null | undefined): string | undefined => {
-    if (!handleId) return undefined;
-    return handleId.startsWith(CUSTOM_PORT_PREFIX)
-      ? handleId.slice(CUSTOM_PORT_PREFIX.length)
-      : undefined;
-  };
 
   const handleConnect = useCallback(
     (conn: Connection) => {
@@ -891,194 +535,59 @@ export function BlueprintCanvas() {
     [currentGraphId, currentGraph?.groups?.length, snapshotCurrentPositions, screenToFlowPosition, addGroup]
   );
 
-  const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
-    if (!contextMenu || !currentGraphId || !currentGraph) return [];
-    const flowPos = screenToFlowPosition({ x: contextMenu.x, y: contextMenu.y });
+  const handleFitView = useCallback(() => {
+    fitView({ padding: 0.16, duration: 220 });
+  }, [fitView]);
 
-    if (contextMenu.kind === "pane") {
-      return [
-        {
-          label: "+ 在此处新建函数",
-          onClick: () => {
-            snapshotCurrentPositions();
-            addNode(currentGraphId, {
-              position: { x: flowPos.x - NODE_WIDTH / 2, y: flowPos.y - 50 },
-              withDefaultPorts: true,
-            });
-          },
-        },
-        {
-          label: "+ 新建分组框",
-          onClick: () => handleAddGroup(flowPos),
-        },
-        {
-          label: "粘贴节点",
-          shortcut: "Ctrl+V",
-          disabled: !clipboard || clipboard.nodes.length === 0,
-          onClick: () => {
-            snapshotCurrentPositions();
-            pasteNodes(currentGraphId, undefined, { x: flowPos.x, y: flowPos.y });
-          },
-        },
-        { label: "", separator: true },
-        {
-          label: "适应画布",
-          onClick: () => fitView({ padding: 0.16, duration: 220 }),
-        },
-      ];
-    }
-
-    if (contextMenu.kind === "group" && contextMenu.targetId) {
-      const rawGroupId = contextMenu.targetId.startsWith(GROUP_PREFIX)
-        ? contextMenu.targetId.slice(GROUP_PREFIX.length)
-        : contextMenu.targetId;
-      const groupNode = nodes.find((n) => n.id === contextMenu.targetId);
-      const relPos = groupNode
-        ? {
-            x: Math.round(flowPos.x - groupNode.position.x - NODE_WIDTH / 2),
-            y: Math.round(flowPos.y - groupNode.position.y - 50),
-          }
-        : { x: 40, y: 64 };
-      return [
-        {
-          label: "+ 在此分组新建函数",
-          onClick: () => {
-            snapshotCurrentPositions();
-            addNode(currentGraphId, {
-              groupId: rawGroupId,
-              position: { x: Math.max(20, relPos.x), y: Math.max(52, relPos.y) },
-              withDefaultPorts: true,
-            });
-          },
-        },
-        {
-          label: "粘贴节点",
-          shortcut: "Ctrl+V",
-          disabled: !clipboard || clipboard.nodes.length === 0,
-          onClick: () => {
-            snapshotCurrentPositions();
-            pasteNodes(currentGraphId, undefined, { x: flowPos.x, y: flowPos.y });
-          },
-        },
-        { label: "", separator: true },
-        {
-          label: "删除分组框",
-          danger: true,
-          onClick: () => deleteGroup(currentGraphId, rawGroupId),
-        },
-      ];
-    }
-
-    if (contextMenu.kind === "node" && contextMenu.targetId) {
-      const targetNode = currentGraph.nodes.find((n) => n.id === contextMenu.targetId);
-      if (!targetNode) return [];
-      return [
-        {
-          label: "复制节点",
-          shortcut: "Ctrl+C",
-          onClick: () => copyNodes(currentGraphId, [targetNode.id]),
-        },
-        {
-          label: "克隆副本",
-          onClick: () => {
-            snapshotCurrentPositions();
-            duplicateNode(currentGraphId, targetNode.id);
-          },
-        },
-        {
-          label: targetNode.subgraphId ? "进入子图" : "+ 新建并绑定子图",
-          onClick: () => {
-            if (targetNode.subgraphId) {
-              drillInto(targetNode.subgraphId);
-            } else {
-              const sid = createAndBindSubgraph(currentGraphId, targetNode.id);
-              if (sid) drillInto(sid);
-            }
-          },
-        },
-        { label: "", separator: true },
-        {
-          label: "+ 添加 IN 引脚",
-          onClick: () =>
-            addPort(currentGraphId, targetNode.id, {
-              label: "in",
-              direction: "in",
-              side: "left",
-              kind: "call",
-            }),
-        },
-        {
-          label: "+ 添加 OUT 引脚",
-          onClick: () =>
-            addPort(currentGraphId, targetNode.id, {
-              label: "out",
-              direction: "out",
-              side: "right",
-              kind: "call",
-            }),
-        },
-        { label: "", separator: true },
-        {
-          label: "删除节点",
-          shortcut: "Del",
-          danger: true,
-          onClick: () => deleteNode(currentGraphId, targetNode.id),
-        },
-      ];
-    }
-
-    if (contextMenu.kind === "edge" && contextMenu.targetId) {
-      const targetEdge = currentGraph.edges.find((e) => e.id === contextMenu.targetId);
-      if (!targetEdge) return [];
-      return [
-        {
-          label: "编辑连线属性",
-          onClick: () => selectEdge(targetEdge.id),
-        },
-        {
-          label: "反转方向",
-          onClick: () =>
-            updateEdge(currentGraphId, targetEdge.id, {
-              from: targetEdge.to,
-              to: targetEdge.from,
-              fromPort: targetEdge.toPort,
-              toPort: targetEdge.fromPort,
-            }),
-        },
-        { label: "", separator: true },
-        {
-          label: "删除连线",
-          shortcut: "Del",
-          danger: true,
-          onClick: () => deleteEdge(currentGraphId, targetEdge.id),
-        },
-      ];
-    }
-
-    return [];
-  }, [
-    contextMenu,
-    currentGraphId,
-    currentGraph,
-    nodes,
-    screenToFlowPosition,
-    snapshotCurrentPositions,
-    addNode,
-    handleAddGroup,
-    deleteGroup,
-    clipboard,
-    pasteNodes,
-    fitView,
-    copyNodes,
-    duplicateNode,
-    createAndBindSubgraph,
-    drillInto,
-    addPort,
-    deleteNode,
-    selectEdge,
-    updateEdge,
-    deleteEdge,
-  ]);
+  const contextMenuItems = useMemo(
+    () =>
+      buildCanvasContextMenuItems({
+        contextMenu,
+        currentGraphId,
+        currentGraph,
+        nodes,
+        clipboard,
+        screenToFlowPosition,
+        snapshotCurrentPositions,
+        addNode,
+        handleAddGroup,
+        deleteGroup,
+        pasteNodes,
+        fitView: handleFitView,
+        copyNodes,
+        duplicateNode,
+        createAndBindSubgraph,
+        drillInto,
+        addPort,
+        deleteNode,
+        selectEdge,
+        updateEdge,
+        deleteEdge,
+      }),
+    [
+      contextMenu,
+      currentGraphId,
+      currentGraph,
+      nodes,
+      clipboard,
+      screenToFlowPosition,
+      snapshotCurrentPositions,
+      addNode,
+      handleAddGroup,
+      deleteGroup,
+      pasteNodes,
+      handleFitView,
+      copyNodes,
+      duplicateNode,
+      createAndBindSubgraph,
+      drillInto,
+      addPort,
+      deleteNode,
+      selectEdge,
+      updateEdge,
+      deleteEdge,
+    ]
+  );
 
   const gridColor = theme === "dark" ? "rgba(242,240,235,0.085)" : "rgba(17,18,20,0.11)";
   const lineColor = theme === "dark" ? "rgba(242,240,235,0.032)" : "rgba(17,18,20,0.045)";
@@ -1124,7 +633,9 @@ export function BlueprintCanvas() {
           }
           if (node.type !== "blueprintNode") return;
           const targetEl = evt.target as HTMLElement | null;
-          if (targetEl?.closest(".bp-handle, .bp-pin-label, .bp-ghost-pin, .bp-radial-anchor")) return;
+          if (targetEl?.closest(".bp-handle, .bp-pin-label, .bp-ghost-pin, .bp-radial-anchor")) {
+            return;
+          }
           evt.preventDefault();
           setContextMenu({ kind: "node", x: evt.clientX, y: evt.clientY, targetId: node.id });
         }}
@@ -1181,78 +692,36 @@ export function BlueprintCanvas() {
         )}
       </ReactFlow>
 
-      {isEditMode && (
-        <div className="edit-toolbar" role="toolbar" aria-label="编辑工具栏">
-          <span className="edit-badge">EDIT</span>
-          <button
-            type="button"
-            className="btn-ind is-accent"
-            style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
-            onClick={handleAddNodeAtCenter}
-          >
-            + 新建函数
-          </button>
-          <button
-            type="button"
-            className="btn-ind"
-            style={{ height: 28, padding: "0 9px", fontSize: 11.5 }}
-            onClick={() => handleAddGroup()}
-          >
-            + 分组
-          </button>
-          <button
-            type="button"
-            className="btn-ind"
-            style={{ height: 28, padding: "0 9px", fontSize: 11.5 }}
-            onClick={() => setShowConfigModal(true)}
-          >
-            视角 / 剧本
-          </button>
-          <button
-            type="button"
-            className="btn-ind"
-            style={{ height: 28, padding: "0 9px", fontSize: 11.5 }}
-            onClick={() => openKindsModal("edge")}
-          >
-            自定义类型
-          </button>
-          {selectedNodeIds.length > 1 && currentGraphId && (
-            <button
-              type="button"
-              className="btn-ind is-danger"
-              style={{ height: 28, padding: "0 9px", fontSize: 11.5 }}
-              onClick={() => {
-                deleteNodesBulk(currentGraphId, selectedNodeIds);
-                setSelectedNodeIds([]);
-              }}
-            >
-              批量删除 ({selectedNodeIds.length})
-            </button>
-          )}
-          <span className="toolbar-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="btn-ind"
-            style={{ height: 28, padding: "0 8px", fontSize: 11.5 }}
-            disabled={historyLen === 0}
-            onClick={undo}
-            title="撤销 (Ctrl+Z)"
-          >
-            撤销
-          </button>
-          <button
-            type="button"
-            className="btn-ind"
-            style={{ height: 28, padding: "0 8px", fontSize: 11.5 }}
-            disabled={futureLen === 0}
-            onClick={redo}
-            title="重做 (Ctrl+Y)"
-          >
-            重做
-          </button>
-          <span className="edit-hint">右键菜单 · 滑到边缘加引脚 · 右键引脚删 · Shift框选 · Ctrl+C/V</span>
-        </div>
-      )}
+      <CanvasToolbars
+        isEditMode={isEditMode}
+        layouting={layouting}
+        selectedNodeIdsCount={selectedNodeIds.length}
+        historyLen={historyLen}
+        futureLen={futureLen}
+        showGroups={showGroups}
+        showMiniMap={showMiniMap}
+        visibleZLevels={visibleZLevels}
+        edgeLabelMode={edgeLabelMode}
+        isXrayActive={isXrayActive}
+        onAddNode={handleAddNodeAtCenter}
+        onAddGroup={() => handleAddGroup()}
+        onOpenConfigModal={() => setShowConfigModal(true)}
+        onOpenKindsModal={() => openKindsModal("edge")}
+        onDeleteSelectedBulk={() => {
+          if (!currentGraphId) return;
+          deleteNodesBulk(currentGraphId, selectedNodeIds);
+          setSelectedNodeIds([]);
+        }}
+        onUndo={undo}
+        onRedo={redo}
+        onRelayout={triggerRelayout}
+        onFitView={handleFitView}
+        onToggleGroups={toggleShowGroups}
+        onToggleZLevel={toggleZLevel}
+        onSetEdgeLabelMode={setEdgeLabelMode}
+        onToggleXray={toggleXrayMode}
+        onToggleMiniMap={toggleMiniMap}
+      />
 
       {contextMenu && (
         <ContextMenu
@@ -1271,124 +740,6 @@ export function BlueprintCanvas() {
       )}
 
       {kindsModalOpen && <CustomKindsModal onClose={closeKindsModal} />}
-
-      <div className="canvas-toolbar">
-        <button
-          type="button"
-          className="btn-ind"
-          onClick={triggerRelayout}
-          title="清除手动拖动坐标并重新执行 ELK 自动排版"
-        >
-          <IconReset />
-          <span>{layouting ? "排版中..." : "重排布局"}</span>
-        </button>
-        <button
-          type="button"
-          className="btn-ind"
-          onClick={() => fitView({ padding: 0.16, duration: 220 })}
-          title="缩放并居中全部节点"
-        >
-          <IconFit />
-          <span>适应画布</span>
-        </button>
-        <button
-          type="button"
-          className={`btn-ind${showGroups ? " is-active" : ""}`}
-          onClick={toggleShowGroups}
-          title="显示或隐藏 Comment Box 分组框"
-        >
-          <IconLayers />
-          <span>分组框</span>
-        </button>
-
-        <span className="toolbar-sep" aria-hidden="true" />
-
-        <div className="seg-group" role="group" aria-label="立体走线层开关">
-          {(
-            [
-              [1, "Z1 低架"],
-              [2, "Z2 中架"],
-              [3, "Z3 高架"],
-            ] as Array<[ZLevel, string]>
-          ).map(([lvl, label]) => (
-            <button
-              key={lvl}
-              type="button"
-              className={`seg-btn z-toggle is-z${lvl}${visibleZLevels[lvl] ? " active" : ""}`}
-              aria-pressed={visibleZLevels[lvl]}
-              onClick={() => toggleZLevel(lvl)}
-              title={`切换显示/隐藏 ${label} 层`}
-            >
-              <span className={`z-dot is-z${lvl}`} aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-
-        <span className="toolbar-sep" aria-hidden="true" />
-
-        <div className="seg-group" role="group" aria-label="连线文字模式">
-          {(
-            [
-              ["focus", "聚焦显字"],
-              ["all", "全部显字"],
-              ["off", "隐藏"],
-            ] as Array<[EdgeLabelMode, string]>
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              className={`seg-btn${edgeLabelMode === mode ? " active" : ""}`}
-              onClick={() => setEdgeLabelMode(mode)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <span className="toolbar-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className={`btn-ind${isXrayActive ? " is-accent" : ""}`}
-          onClick={toggleXrayMode}
-          title="透视模式：虚化前景函数块（也可按住 X 键瞬时透视）"
-        >
-          <span>X-RAY</span>
-        </button>
-
-        <button
-          type="button"
-          className={`btn-ind${showMiniMap ? " is-active" : ""}`}
-          onClick={toggleMiniMap}
-          title="显示或隐藏小地图"
-        >
-          <span>小地图</span>
-        </button>
-      </div>
-
-      <div className="canvas-legend" aria-label="立体走线图例">
-        <span className="legend-item">
-          <span className="z-dot is-z1" />
-          <span>Z1 低架(-6)</span>
-        </span>
-        <span className="legend-item">
-          <span className="z-dot is-z2" />
-          <span>Z2 中架(-15)</span>
-        </span>
-        <span className="legend-item">
-          <span className="z-dot is-z3" />
-          <span>Z3 高架(-24)</span>
-        </span>
-        <span className="legend-sep" aria-hidden="true" />
-        <span className="legend-item">
-          <span
-            className="legend-swatch is-dashed"
-            style={{ color: "var(--mute)", opacity: 0.45 }}
-          />
-          <span>跨卡自动虚化</span>
-        </span>
-      </div>
     </div>
   );
 }

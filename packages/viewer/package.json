@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:singlefile": "vite build --mode singlefile",
-    "test": "node --test test/fsBridge.test.mjs test/pinManager.test.mjs",
+    "test": "node --test test/fsBridge.test.mjs test/pinManager.test.mjs test/storeHelpers.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "preview": "vite preview"
   },
